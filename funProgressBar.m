@@ -22,6 +22,7 @@ function nPrev = funProgressBar(i,n,tStart,sLabel,nBar,nPrev)
 %
 %   Author: Reza Azadi
 %   Created: 2026-11-28
+%   Updated: 2026-11-28
 
 %% Default inputs
 if nargin < 3
@@ -44,27 +45,30 @@ end
 p = max(0,min(1,i/n));
 nDone = floor(p*nBar);
 
-sBar = [repmat('=',1,nDone), ...
+sBar = [repmat('#',1,nDone), ...
         repmat('-',1,nBar-nDone)];
 
 %% Generate progress message
 sText = sprintf('%s [%s] %5.1f%% (%d/%d)', ...
     sLabel,sBar,p*100,i,n);
 
-%% Add elapsed and remaining time
+%% Calculate elapsed, remaining, and total time
 if ~isempty(tStart)
 
     t = toc(tStart)/60;
 
     if p > 0
-        tRemaining = t*(1-p)/p;
+        tTotal = t/p;
+        tRemaining = tTotal-t;
     else
+        tTotal = NaN;
         tRemaining = NaN;
     end
 
     sText = sprintf( ...
-        '%s | elapsed: %6.1f min | remaining: %6.1f min', ...
-        sText,t,tRemaining);
+        ['%s | elapsed: %6.1f min | remaining: %6.1f min' ...
+        ' | total: %6.1f min'], ...
+        sText,t,tRemaining,tTotal);
 
 end
 
