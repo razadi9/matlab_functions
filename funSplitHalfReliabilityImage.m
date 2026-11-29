@@ -1,85 +1,68 @@
-function [r, rMedian] = funSplitHalfReliabilityImage(x, Img, nPerm, NImg)
-% FUNSPLITHALFRELIABILITYIMAGE Estimate image-tuning reliability using
-% split-half correlation with Spearman-Brown correction.
+function [r,rMedian] = funSplitHalfReliabilityImage(x,Img,nPerm,NImg,Splits)
+% FUNSPLITHALFRELIABILITYIMAGE Calculate split-half image reliability.
 %
 %   Inputs:
-%       x       - Neural response vector (one response per trial).
-%       Img     - Vector of image IDs corresponding to each trial.
-%       nPerm   - Number of random trial splits (default: 1000).
-%       NImg    - Optional cell array of precomputed trial indices
-%                 for each image, relative to x.
+%       x       - Vector of trial responses.
+%       Img     - Image identity for each trial.
+%       nPerm   - Number of random splits (default: 1000).
+%       NImg    - Optional cell array of image trial indices.
+%       Splits  - Optional precomputed trial splits.
 %
 %   Outputs:
-%       r       - Spearman-Brown corrected correlation for each split.
-%       rMedian - Median reliability across all random splits.
-%
-%   Examples:
-%       [r,rMedian] = funSplitHalfReliabilityImage(x,Img,1000);
-%       [r,rMedian] = funSplitHalfReliabilityImage(x,[],1000,NImg);
-%
-%   Note:
-%       This function measures the reliability of image tuning,
-%       not the temporal reliability of neural responses.
-%       Each image must have at least two valid repetitions.
-%       Precomputed trial indices can be reused across recording
-%       channels to improve computational efficiency.
+%       r       - Spearman-Brown corrected split-half correlations.
+%       rMedian - Median split-half reliability.
 %
 %   Author: Reza Azadi
 %   Created: 2026-11-27
+%   Updated: 2026-11-28
 
-%% Default parameters
-if nargin < 3
+if nargin < 3 || isempty(nPerm)
     nPerm = 1e3;
 end
 
-%% Prepare input vectors
-x = x(:);
-Img = Img(:);
+x = double(x(:));
 
-%% Identify trials corresponding to each image
-if nargin < 4 || isempty(NImg)
-    UImg = unique(Img);
-    NImg = cell(numel(UImg),1);
+%% Generate splits if not provided
+if nargin < 5 || isempty(Splits)
 
-    for iImg = 1:numel(UImg)
-        NImg{iImg} = find(Img == UImg(iImg));
-    end
-end
+    if nargin < 4 || isempty(NImg)
 
-%% Initialize variables
-nUImg = numel(NImg);
-nTrials = cellfun(@numel,NImg);
-nHalf = floor(nTrials/2);
+        Img = Img(:);
 
-r = nan(1,nPerm);
-resp1 = nan(nUImg,1);
-resp2 = nan(nUImg,1);
+        assert(numel(x) == numel(Img),'Trial count mismatch.')
 
-%% Split-half reliability
-for iPerm = 1:nPerm
+        UImg = unique(Img);
 
-    for iImg = 1:nUImg
+        NImg = cell(numel(UImg),1);
 
-        % Randomly divide repetitions of each image into two halves
-        cImg = NImg{iImg};
-        cImg = cImg(randperm(nTrials(iImg)));
-
-        % Calculate mean image responses for each half
-        resp1(iImg) = mean(x(cImg(1:nHalf(iImg))));
-        resp2(iImg) = mean(x(cImg(nHalf(iImg)+1:end)));
+        for iImg = 1:numel(UImg)
+            NImg{iImg} = find(Img == UImg(iImg));
+        end
 
     end
 
-    % Pearson correlation between the two image-tuning profiles
-    r(iPerm) = corr(resp1,resp2);
+    Splits = funImageTrialSplits(NImg,nPerm,numel(x));
 
 end
+
+assert(numel(x) == Splits.nTrials,'Trial count mismatch.')
+assert(nPerm == Splits.nPerm,'Permutation count mismatch.')
+
+%% Calculate image response means for all permutations
+resp1 = reshape(Splits.W1*x,Splits.nImg,Splits.nPerm);
+resp2 = reshape(Splits.W2*x,Splits.nImg,Splits.nPerm);
+
+%% Mean subtraction
+resp1 = resp1-mean(resp1,1);
+resp2 = resp2-mean(resp2,1);
+
+%% Pearson correlation for each permutation
+r = sum(resp1.*resp2,1)./ ...
+    sqrt(sum(resp1.^2,1).*sum(resp2.^2,1));
 
 %% Spearman-Brown correction
-% Estimate the reliability of the full trial set
 r = 2*r./(1+r);
 
-%% Summary statistic
 rMedian = median(r,'omitnan');
 
 end
