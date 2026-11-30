@@ -132,7 +132,7 @@ for iWin = 1:numel(Windows)
             d = yMax-yMin;
             if d>0
                 yl = [yMin-.05*d,yMax+.05*d];
-                for iAx = 1:numel(Ax), ylim(Ax(iAx),yl); end
+                for iAx = 1:numel(Ax), %ylim(Ax(iAx),yl); end
             end
         end
         if ~bACF && ~bWithin
