@@ -1,45 +1,30 @@
-function b = funH5Exists(sFile, sPaths)
-% FUNH5EXISTS Check whether datasets exist in an HDF5 file.
-%
-%   Inputs:
-%       sFile  - Path to the HDF5 file.
-%       sPaths - Dataset path or cell array of dataset paths.
-%
-%   Outputs:
-%       b      - True if all requested datasets exist.
-%
-%   Examples:
-%       b = funH5Exists(sFile,'/MUA/raw');
-%       b = funH5Exists(sFile,{'/MUA/raw','/LFP/raw'});
-%
-%   Author: Reza Azadi
-%   Created: 2026-11-28
-
-if ischar(sPaths) || isstring(sPaths)
-    sPaths = cellstr(sPaths);
-end
-
+function b = funH5Exists(sFile,sPaths)
+% True only when all paths are datasets. Missing paths are false; genuine
+% file-access failures are propagated instead of mistaken for missing data.
+if ischar(sPaths) || isstring(sPaths), sPaths = cellstr(sPaths); end
 b = false;
-
-if ~isfile(sFile)
-    return
+if ~isfile(sFile), return; end
+fid = H5F.open(sFile,'H5F_ACC_RDONLY','H5P_DEFAULT');
+cleanup = onCleanup(@() H5F.close(fid)); %#ok<NASGU>
+for i = 1:numel(sPaths)
+    parts = strsplit(char(sPaths{i}),'/');
+    parts = parts(~cellfun(@isempty,parts));
+    if isempty(parts), return; end
+    if ~hasDataset(fid,parts), return; end
 end
-
-for iPath = 1:numel(sPaths)
-
-    try
-        info = h5info(sFile,sPaths{iPath});
-
-        if ~isfield(info,'Dataspace')
-            return
-        end
-
-    catch
-        return
-    end
-
-end
-
 b = true;
+end
 
+function b = hasDataset(loc,parts)
+b = false;
+name = parts{1};
+if ~H5L.exists(loc,name,'H5P_DEFAULT'), return; end
+obj = H5O.open(loc,name,'H5P_DEFAULT');
+cleanup = onCleanup(@() H5O.close(obj)); %#ok<NASGU>
+type = H5I.get_type(obj);
+if numel(parts)==1
+    b = (isnumeric(type) && double(type)==5) || strcmp(string(type),'H5I_DATASET');
+elseif (isnumeric(type) && double(type)==2) || strcmp(string(type),'H5I_GROUP')
+    b = hasDataset(obj,parts(2:end));
+end
 end

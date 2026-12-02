@@ -1,117 +1,113 @@
-function funH5WriteStruct(sFile, S, sGroup)
-% FUNH5WRITESTRUCT Save a MATLAB structure to an HDF5 file.
-% Supports nested structures and automatically creates or updates
-% datasets while preserving the hierarchical organization.
-%
-%   Inputs:
-%       sFile  - Path to the destination HDF5 file.
-%       S      - Scalar structure containing the data to be saved.
-%       sGroup - Destination HDF5 group (default: '/').
-%
-%   Examples:
-%       funH5WriteStruct(sFile,spec,'/spec');
-%       funH5WriteStruct(sFile,respVisual,'/respVisual');
-%       funH5WriteStruct(sFile,respImg,'/respImg');
-%
-%   Notes:
-%       Supports nonempty, real numeric and logical arrays.
-%       Logical arrays are stored as uint8.
-%       Three-dimensional arrays are compressed and chunked along
-%       the third dimension to facilitate partial data loading.
-%       Existing datasets are overwritten only if their dimensions
-%       and data types match the new data.
-%       Other datasets in the HDF5 file remain unchanged.
-%       Cell arrays, text, sparse and complex arrays are not supported.
-%
-%   Author: Reza Azadi
-%   Created: 2026-11-28
-
-%% Default parameters
-if nargin < 3
-    sGroup = '/';
+function funH5WriteStruct(sFile,S,sGroup)
+% Write numeric nested structures with one open HDF5 file per invocation.
+% Compatible with h5read/h5create, including MATLAB dimension ordering.
+% Caller must serialize writers. Existing datasets are never deleted.
+% Author: Reza Azadi (original implementation)
+if nargin<3, sGroup = '/'; end
+sFile = char(sFile); sGroup = char(sGroup);
+assert(isstruct(S) && isscalar(S),'Expected a scalar structure.');
+if isfile(sFile)
+    fid = H5F.open(sFile,'H5F_ACC_RDWR','H5P_DEFAULT');
+else
+    % Exclusive creation: never truncate an existing file.
+    fid = H5F.create(sFile,'H5F_ACC_EXCL','H5P_DEFAULT','H5P_DEFAULT');
+end
+closeFile = onCleanup(@() H5F.close(fid));
+parts = strsplit(sGroup,'/');
+parts = parts(~cellfun(@isempty,parts));
+writeAt(fid,parts,S,sFile,'');
+H5F.flush(fid,'H5F_SCOPE_GLOBAL');
+clear closeFile
 end
 
-%% Prepare group path
-sGroup = char(sGroup);
-
-if sGroup(end) ~= '/'
-    sGroup = [sGroup,'/'];
+function writeAt(loc,parts,S,sFile,sPath)
+if isempty(parts)
+    writeFields(loc,S,sFile,sPath);
+    return
+end
+name = parts{1};
+if H5L.exists(loc,name,'H5P_DEFAULT')
+    gid = H5G.open(loc,name);
+else
+    gid = H5G.create(loc,name,'H5P_DEFAULT','H5P_DEFAULT','H5P_DEFAULT');
+end
+closeGroup = onCleanup(@() H5G.close(gid)); %#ok<NASGU>
+writeAt(gid,parts(2:end),S,sFile,[sPath,'/',name]);
 end
 
-%% Identify structure fields
+function writeFields(loc,S,sFile,sPath)
 Fields = fieldnames(S);
-
-%% Write structure fields
-for iField = 1:numel(Fields)
-
-    sField = Fields{iField};
-    x = S.(sField);
-    sPath = [sGroup,sField];
-
-    % Recursively process nested structures
+for i = 1:numel(Fields)
+    name = Fields{i};
+    x = S.(name);
+    path = [sPath,'/',name];
     if isstruct(x)
-        funH5WriteStruct(sFile,x,sPath);
+        assert(isscalar(x),'Non-scalar structure at %s.',path);
+        if ~isempty(fieldnames(x)), writeAt(loc,{name},x,sFile,sPath); end
         continue
     end
-
-    % Convert logical arrays to uint8
-    if islogical(x)
-        x = uint8(x);
-    end
-
-    % Check supported data types
-    if ~isnumeric(x) || ~isreal(x) || issparse(x) || isempty(x)
-        error('Unsupported data at %s',sPath)
-    end
-
-    sz = size(x);
-
-    % Check whether the dataset already exists
+    if islogical(x), x = uint8(x); end
+    assert(isnumeric(x) && isreal(x) && ~issparse(x) && ~isempty(x), ...
+        'Unsupported data at %s:%s.',sFile,path);
     try
-        info = h5info(sFile,sPath);
-    catch
-        info = [];
+        writeDataset(loc,name,x,path);
+    catch ME
+        err = MException('funH5WriteStruct:DatasetWrite', ...
+            'HDF5 write failed at %s:%s: %s',sFile,path,ME.message);
+        throw(addCause(err,ME));
     end
-
-    %% Create or validate dataset
-    if isempty(info)
-
-        if ndims(x) == 3
-
-            % Chunk along the third dimension for partial loading
-            chunkSize = min(sz,[256 256 1]);
-
-            h5create(sFile,sPath,sz, ...
-                'Datatype',class(x), ...
-                'ChunkSize',chunkSize, ...
-                'Deflate',4);
-
-        else
-
-            h5create(sFile,sPath,sz, ...
-                'Datatype',class(x));
-
-        end
-
-    else
-
-        % Verify existing dataset dimensions
-        if ~isequal(info.Dataspace.Size(:),sz(:))
-            error('Dataset size mismatch at %s',sPath)
-        end
-
-        % Verify existing dataset datatype using a single element
-        a = h5read(sFile,sPath,ones(size(sz)),ones(size(sz)));
-
-        if ~strcmp(class(a),class(x))
-            error('Dataset datatype mismatch at %s',sPath)
-        end
-
-    end
-
-    %% Write data
-    h5write(sFile,sPath,x);
-
+end
 end
 
+function writeDataset(loc,name,x,path)
+sz = size(x);
+switch class(x)
+    case 'double', type = 'H5T_IEEE_F64';
+    case 'single', type = 'H5T_IEEE_F32';
+    case 'int8', type = 'H5T_STD_I8';
+    case 'uint8', type = 'H5T_STD_U8';
+    case 'int16', type = 'H5T_STD_I16';
+    case 'uint16', type = 'H5T_STD_U16';
+    case 'int32', type = 'H5T_STD_I32';
+    case 'uint32', type = 'H5T_STD_U32';
+    case 'int64', type = 'H5T_STD_I64';
+    case 'uint64', type = 'H5T_STD_U64';
+    otherwise, error('Unsupported datatype %s at %s.',class(x),path);
+end
+le = H5T.copy([type,'LE']);
+closeLE = onCleanup(@() H5T.close(le)); %#ok<NASGU>
+if H5L.exists(loc,name,'H5P_DEFAULT')
+    did = H5D.open(loc,name);
+    closeDataset = onCleanup(@() H5D.close(did));
+    sid = H5D.get_space(did);
+    closeSpace = onCleanup(@() H5S.close(sid));
+    [~,dims] = H5S.get_simple_extent_dims(sid);
+    assert(isequal(double(dims(:)),reshape(fliplr(sz),[],1)), ...
+        'Dataset size mismatch at %s.',path);
+    tid = H5D.get_type(did);
+    closeType = onCleanup(@() H5T.close(tid));
+    be = H5T.copy([type,'BE']);
+    closeBE = onCleanup(@() H5T.close(be));
+    assert(H5T.equal(tid,le) || H5T.equal(tid,be), ...
+        'Dataset datatype mismatch at %s.',path);
+    clear closeBE closeType closeSpace
+else
+    sid = H5S.create_simple(numel(sz),fliplr(sz),[]);
+    closeSpace = onCleanup(@() H5S.close(sid));
+    if ndims(x)==3
+        dcpl = H5P.create('H5P_DATASET_CREATE');
+        closeProp = onCleanup(@() H5P.close(dcpl));
+        H5P.set_chunk(dcpl,fliplr(min(sz,[256 256 1])));
+        H5P.set_deflate(dcpl,4);
+        did = H5D.create(loc,name,le,sid,dcpl);
+        closeDataset = onCleanup(@() H5D.close(did));
+        clear closeProp
+    else
+        did = H5D.create(loc,name,le,sid,'H5P_DEFAULT');
+        closeDataset = onCleanup(@() H5D.close(did));
+    end
+    clear closeSpace
+end
+H5D.write(did,'H5ML_DEFAULT','H5S_ALL','H5S_ALL','H5P_DEFAULT',x);
+clear closeDataset
 end
