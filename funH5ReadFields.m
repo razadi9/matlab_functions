@@ -1,7 +1,7 @@
 function values = funH5ReadFields(sFile,paths,fid,start,count)
 % Read known numeric datasets with one file open; preserve MATLAB ordering.
 % Unlike h5read, this low-level helper does not apply fill-value or scale
-% attributes. Use only for unscaled numeric TVSD datasets.
+% attributes. Use only for unscaled numeric datasets.
 if ischar(paths) || isstring(paths), paths = cellstr(paths); end
 % Optional one-based start/count in MATLAB order, for a single dataset.
 if nargin<4, start=[]; count=[]; end
