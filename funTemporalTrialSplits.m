@@ -1,4 +1,4 @@
-function Splits = funTemporalTrialSplits(nTrials,nPerm,seed)
+function Splits = funTemporalTrialSplits(nTrials,nPerm,seed,weightMode)
 % FUNTEMPORALTRIALSPLITS Generate random split-half trial weights.
 %
 %   Inputs:
@@ -32,7 +32,14 @@ nHalf1 = floor(nTrials/2);
 nHalf2 = nTrials-nHalf1;
 
 %% Generate trial weights
-W = -ones(nTrials,nPerm)/nHalf2;
+% Optional first-half-only weights use the identical randperm sequence.
+% The default signed weights remain unchanged for existing callers.
+if nargin<4, weightMode='difference'; end
+switch weightMode
+    case 'difference', W=-ones(nTrials,nPerm)/nHalf2;
+    case 'firstHalf', W=zeros(nTrials,nPerm);
+    otherwise, error('Unknown temporal split weight mode.');
+end
 
 for iPerm = 1:nPerm
 

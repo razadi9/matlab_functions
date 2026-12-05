@@ -20,6 +20,22 @@ B=funImageTrialSplits(NImg,100,nt,seed,opt);
 assert(isequal(B.W1,A.W1(1:ni*100,:))&&isequal(B.W2,A.W2(1:ni*100,:)));
 D=funImageTrialSplits(NImg,100,nt,seed);
 assert(all(abs(full(sum(D.W1,2))-1)<1e-12));
+% Contribution stage must use exactly the first 100 of the original 1000 splits.
+opt.weightMode='assignment';
+Prefix=funImageTrialSplits(NImg,100,nt,seed,opt);
+assert(isequal(Prefix.half,legacy(:,1:100)));
+% Unique-image visual PSTH: identical uniform randperm halves.
+nu=22; pu=100;
+U=funTemporalTrialSplits(nu,pu,seed,'firstHalf');
+stream=RandStream('mt19937ar','Seed',seed);
+old=zeros(nu,pu);
+for k=1:pu
+    ix=randperm(stream,nu,nu/2);
+    old(ix,k)=1/(nu/2);
+end
+assert(isequal(U.W,old));
+D=funTemporalTrialSplits(nu,pu,seed);
+assert(isequal(D.W,2*old-1/(nu/2)));
 % Preserve global odd-image balancing (including singleton trials).
 odd={1; (2:4)'; (5:9)'; (10:16)'};
 opt=struct('balanceOdd',true,'weightMode','assignment');
