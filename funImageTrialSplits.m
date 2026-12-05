@@ -1,4 +1,4 @@
-function Splits = funImageTrialSplits(NImg,nPerm,nTrials,seed)
+function Splits = funImageTrialSplits(NImg,nPerm,nTrials,seed,options)
 % FUNIMAGETRIALSPLITS Generate random split-half image trial weights.
 %
 %   Inputs:
@@ -25,6 +25,16 @@ if nargin < 4 || isempty(seed)
     stream = RandStream.getGlobalStream;
 else
     stream = RandStream('mt19937ar','Seed',seed);
+end
+
+% Optional legacy-compatible split policy. Defaults retain the original
+% normalized per-image weights and random-stream behavior.
+% options.balanceOdd: globally balance odd repetition counts.
+% options.parentPerm: draw parentPerm permutations, retain the first nPerm.
+% options.weightMode: 'sum' (raw sums/counts), 'assignment' (logical halves).
+if nargin>=5 && ~isempty(options)
+    Splits=plannedSplits(NImg,nPerm,nTrials,stream,options);
+    return
 end
 
 nImg = numel(NImg);
@@ -84,4 +94,40 @@ Splits.nImg = nImg;
 Splits.nPerm = nPerm;
 Splits.nTrials = nTrials;
 
+end
+
+function S=plannedSplits(NImg,nPerm,nTrials,stream,opt)
+ni=numel(NImg); n=cellfun(@numel,NImg(:));
+id=zeros(nTrials,1);
+for i=1:ni, id(NImg{i})=i; end
+assert(all(id>0)&&sum(n)==nTrials,'Invalid image partition.');
+np=nPerm;
+if isfield(opt,'parentPerm'), np=opt.parentPerm; end
+assert(np>=nPerm);
+extra=false(ni,np);
+if isfield(opt,'balanceOdd')&&opt.balanceOdd
+    odd=find(mod(n,2));
+    if ~isempty(odd)
+        [~,rank]=sort(rand(stream,numel(odd),np),1);
+        extra(odd,:)=rank<=floor(numel(odd)/2);
+    end
+end
+half=false(nTrials,nPerm);
+for i=1:ni
+    ix=NImg{i}(:);
+    [~,rank]=sort(rand(stream,numel(ix),np),1);
+    half(ix,:)=rank(:,1:nPerm)<=floor(n(i)/2)+extra(i,1:nPerm);
+end
+S=struct('nImg',ni,'nPerm',nPerm,'nTrials',nTrials);
+S.IPaired=n>=2; S.ITrial=S.IPaired(id);
+if strcmp(opt.weightMode,'assignment'), S.half=half; return; end
+assert(strcmp(opt.weightMode,'sum'),'Unknown weight mode.');
+S.W1=sumWeights(half,id,ni,nPerm,nTrials);
+S.W2=sumWeights(~half,id,ni,nPerm,nTrials);
+S.n1=reshape(full(sum(S.W1,2)),ni,nPerm);
+S.n2=reshape(full(sum(S.W2,2)),ni,nPerm);
+end
+function W=sumWeights(half,id,ni,np,nt)
+[it,ip]=find(half);
+W=sparse(id(it)+(ip-1)*ni,it,ones(size(it)),ni*np,nt);
 end

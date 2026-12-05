@@ -37,6 +37,15 @@ function S = funImageResponseStats(x,imgID,nPerm,NImg,Splits)
 %   Author: Reza Azadi
 %   Created: 2026-11-28
 
+% A metadata structure in the third argument selects the full raw-r
+% analysis contract (fixed trial counts, robust sums of squares, all fields).
+% Numeric nPerm retains the original corrected-r API for other callers.
+if nargin>=3&&isstruct(nPerm)
+    assert(nargin==5,'Supply precomputed sum-weight splits with metadata.');
+    S=imageResponseStats(double(x(:)),imgID(:),nPerm,Splits);
+    return
+end
+
 %% Default inputs
 if nargin < 3 || isempty(nPerm)
     nPerm = 1e3;
@@ -86,3 +95,93 @@ S.r = r;
 S.rMedian = rMedian;
 
 end
+
+function S = imageResponseStats(x,iImage,Meta,Splits)
+
+S = Meta;
+S.respTrial = x;
+S.meanImg = accumarray(iImage,x,[S.nImg 1],@mean);
+S.stdImg = accumarray(iImage,x,[S.nImg 1],@std);
+S.stdImg(S.nTrialImg<2) = NaN;
+S.semImg = S.stdImg./sqrt(S.nTrialImg);
+
+S.dfB = S.nImg-1;
+S.dfW = S.nTrials-S.nImg;
+S.SSB = NaN;
+S.SSW = NaN;
+S.SST = NaN;
+S.MSB = NaN;
+S.MSW = NaN;
+S.F = NaN;
+S.p = NaN;
+S.eta2 = NaN;
+S.omega2 = NaN;
+% Keep trial counts fixed. ANOVA is undefined if any response is nonfinite.
+if all(isfinite(x))
+    % Remove a common offset for numerical stability of the sums of squares.
+    % This does not alter the saved trial or image responses.
+    y = x-x(1);
+    m = mean(y);
+    % Center within each image before computing residuals so constant
+    % groups have exactly zero within-image variance.
+    iFirst = accumarray(iImage,(1:S.nTrials)',[S.nImg 1],@min);
+    offsets = y(iFirst);
+    within = y-offsets(iImage);
+    mWithin = accumarray(iImage,within,[S.nImg 1],@mean);
+    mImg = offsets+mWithin;
+    S.SSB = sum(S.nTrialImg.*(mImg-m).^2);
+    S.SSW = sum((within-mWithin(iImage)).^2);
+    S.SST = sum((y-m).^2);
+    if S.dfB>0
+        S.MSB = S.SSB/S.dfB;
+    end
+    if S.dfW>0
+        S.MSW = S.SSW/S.dfW;
+    end
+    if S.dfB>0 && S.dfW>0
+        if S.MSW>0
+            S.F = S.MSB/S.MSW;
+            % Upper-tail F probability, evaluated directly via the beta function.
+            S.p = betainc(S.dfW/(S.dfW+S.dfB*S.F),S.dfW/2,S.dfB/2);
+        elseif S.MSB>0
+            S.F = Inf;
+            S.p = 0;
+        end
+    end
+    if S.SST>0
+        S.eta2 = S.SSB/S.SST;
+        if isfinite(S.MSW)
+            S.omega2 = (S.SSB-S.dfB*S.MSW)/(S.SST+S.MSW);
+        end
+    end
+end
+
+S.r = tuningCorrelations(x,S,Splits);
+S.nValidPerm = nnz(isfinite(S.r));
+S.rMedian = median(S.r,'omitnan');
+S.rCorrected = NaN;
+if isfinite(S.rMedian) && S.rMedian>-1
+    S.rCorrected = 2*S.rMedian/(1+S.rMedian);
+end
+
+end
+
+function r = tuningCorrelations(x,Meta,Splits)
+
+r = NaN(Meta.nPerm,1);
+% An image with one repetition cannot appear in both halves. Keep it in
+% the trial splits and ANOVA, but omit it from both tuning vectors.
+if nnz(Splits.IPaired)<2 || any(~isfinite(x(Splits.ITrial)))
+    return
+end
+
+y = x-x(find(Splits.ITrial,1));
+y(~Splits.ITrial) = 0;
+resp1 = reshape(Splits.W1*y,Meta.nImg,Meta.nPerm);
+resp2 = reshape(Splits.W2*y,Meta.nImg,Meta.nPerm);
+I = Splits.IPaired;
+resp1 = resp1(I,:)./Splits.n1(I,:);
+resp2 = resp2(I,:)./Splits.n2(I,:);
+r=funSplitHalfReliabilityFromMeans(resp1,resp2,false)';
+end
+

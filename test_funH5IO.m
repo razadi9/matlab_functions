@@ -29,6 +29,15 @@ mustFail(@() funH5WriteStruct(sFile,struct('d',zeros(2,2)),'/test'));
 mustFail(@() funH5WriteStruct(sFile,struct('d',single(S.d)),'/test'));
 mustFail(@() funH5ReadFields(sFile,{'/test/missing'}));
 assert(isequal(h5read(sFile,'/test/d'),S.d));
+% Read and write through the same caller-owned handle.
+fid = H5F.open(sFile,'H5F_ACC_RDWR','H5P_DEFAULT');
+guard = onCleanup(@() H5F.close(fid));
+funH5WriteStruct(sFile,struct('value',uint32([1;2])),'/owned',fid);
+assert(funH5Exists(sFile,'/owned/value',fid));
+v = funH5ReadFields(sFile,{'/owned/value'},fid);
+assert(isequal(v{1},uint32([1;2])));
+assert(isequal(funH5ReadStruct(sFile,'/owned',fid),struct('value',uint32([1;2]))));
+clear guard
 nBefore = fdCount;
 for i = 1:100
     funH5WriteStruct(sFile,S,'/test');
