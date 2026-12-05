@@ -1,4 +1,4 @@
-function funH5WriteStruct(sFile,S,sGroup)
+function funH5WriteStruct(sFile,S,sGroup,fid)
 % Write numeric nested structures with one open HDF5 file per invocation.
 % Compatible with h5read/h5create, including MATLAB dimension ordering.
 % Caller must serialize writers. Existing datasets are never deleted.
@@ -6,18 +6,20 @@ function funH5WriteStruct(sFile,S,sGroup)
 if nargin<3, sGroup = '/'; end
 sFile = char(sFile); sGroup = char(sGroup);
 assert(isstruct(S) && isscalar(S),'Expected a scalar structure.');
+if nargin<4
 if isfile(sFile)
     fid = H5F.open(sFile,'H5F_ACC_RDWR','H5P_DEFAULT');
 else
     % Exclusive creation: never truncate an existing file.
     fid = H5F.create(sFile,'H5F_ACC_EXCL','H5P_DEFAULT','H5P_DEFAULT');
 end
-closeFile = onCleanup(@() H5F.close(fid));
+closeFile = onCleanup(@() H5F.close(fid)); %#ok<NASGU>
+end
 parts = strsplit(sGroup,'/');
 parts = parts(~cellfun(@isempty,parts));
 writeAt(fid,parts,S,sFile,'');
 H5F.flush(fid,'H5F_SCOPE_GLOBAL');
-clear closeFile
+% Caller-owned handles remain open.
 end
 
 function writeAt(loc,parts,S,sFile,sPath)
