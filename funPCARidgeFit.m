@@ -8,13 +8,14 @@ function [Yhat,Model,Info]=funPCARidgeFit(Xtrain,Ytrain,Xtest,options)
 % powerIterations (1), groupTrain/groupTest (default one global group),
 % standardize (true), usePCA (true), precision ('single'), returnModel (true).
 % Inputs must be finite real values. Groups in test must appear in training.
+% targetDayZ (false): train-group target z-scores, inverse-transform predictions.
 % No unseen-group baseline is inferred; usePCA=false is for modest feature counts.
 % No target values from the test set are passed into this function.
 % Example: Yhat=funPCARidgeFit(Xtrain,Ytrain,Xtest,struct('maxPC',64));
 if nargin<4, options=struct(); end
 defaults=struct('maxPC',256,'lambda',0.1,'seed',1,'oversample',24, ...
     'powerIterations',1,'standardize',true,'usePCA',true, ...
-    'precision','single','returnModel',true);
+    'precision','single','returnModel',true,'targetDayZ',false);
 names=fieldnames(defaults);
 for j=1:numel(names)
     if ~isfield(options,names{j}), options.(names{j})=defaults.(names{j}); end
@@ -45,6 +46,24 @@ for d=1:D
     rows=find(j); active=active|any(B(j,:)~=B(rows(1),:),1);
 end
 A=A-muX(dtr,:); B=B-muY(dtr,:);
+if options.targetDayZ
+    % Within-day sample SD from training observations only. Constant/singleton
+    % day-target pairs use the pooled within-day training SD; wholly constant
+    % targets use unit scale. No held-out neural response affects the fit.
+    sdY=zeros(D,q); dof=0;
+    for d=1:D
+        j=dtr==d; nd=nnz(j);
+        if nd>1, sdY(d,:)=sqrt(sum(B(j,:).^2,1)/(nd-1)); end
+        dof=dof+max(0,nd-1);
+    end
+    pooled=sqrt(sum(B.^2,1)/max(1,dof));
+    pooled(~isfinite(pooled)|pooled<=0)=1;
+    for d=1:D
+        bad=~isfinite(sdY(d,:))|sdY(d,:)<=0;
+        sdY(d,bad)=pooled(bad);
+    end
+    B=B./sdY(dtr,:);
+end
 if options.usePCA
     [V,~,nPC]=funRandomizedPCA(A,options.maxPC,options);
     if nPC==0, Z=zeros(size(A,1),0); else, Z=double(A*V); end
@@ -67,6 +86,8 @@ if nPC>0
     pred=(double(T)./scale)*beta;
     assert(all(isfinite(pred(:))));
 end
+% Keep existing output and metric semantics in original response units.
+if options.targetDayZ, pred=pred.*sdY(dte,:); end
 Info=struct('predictionCentered',pred,'trainActive',active,'nPC',nPC, ...
     'muYTest',muY(dte,:));
 Yhat=pred+Info.muYTest;
@@ -75,5 +96,6 @@ if nargout>=2&&options.returnModel
     Model=struct('groups',groups,'muX',muX,'muY',muY,'V',V, ...
         'keep',ok,'scale',scale,'beta',beta,'usePCA',options.usePCA, ...
         'precision',options.precision);
+    if options.targetDayZ, Model.sdY=sdY; end
 end
 end
