@@ -1,8 +1,8 @@
 function S=funH5ReadStruct(sFile,sGroup,fid)
 % Recursively read numeric datasets using a single file handle.
 if nargin<2, sGroup='/'; end
-if nargin<3
-    fid=H5F.open(sFile,'H5F_ACC_RDONLY','H5P_DEFAULT');
+if nargin<3||isempty(fid)
+    fid=funH5Open(sFile);
     guard=onCleanup(@() H5F.close(fid)); %#ok<NASGU>
 end
 gid=H5G.open(fid,sGroup);

@@ -37,7 +37,16 @@ assert(funH5Exists(sFile,'/owned/value',fid));
 v = funH5ReadFields(sFile,{'/owned/value'},fid);
 assert(isequal(v{1},uint32([1;2])));
 assert(isequal(funH5ReadStruct(sFile,'/owned',fid),struct('value',uint32([1;2]))));
+% Partial numeric reads must match h5read and preserve MATLAB dimensions.
+v=funH5ReadFields(sFile,{'/test/d'},fid,[2 2],[2 3]);
+assert(isequal(v{1},S.d(2:3,2:4)));
+v=funH5ReadFields(sFile,{'/test/cube'},fid,[1 2 3],[2 2 1]);
+assert(isequal(v{1},S.cube(:,2:3,3)));
+v=funH5ReadFields(sFile,{'/test/row'},fid,[1 2],[1 2]);
+assert(isequal(v{1},S.row(2:3)));
 clear guard
+v=funH5ReadFields(sFile,{'/test/d'},[],[1 1],[3 1]);
+assert(isequal(v{1},S.d(:,1)));
 nBefore = fdCount;
 for i = 1:100
     funH5WriteStruct(sFile,S,'/test');

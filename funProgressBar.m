@@ -1,4 +1,4 @@
-function nPrev = funProgressBar(i,n,tStart,sLabel,nBar,nPrev)
+function nPrev = funProgressBar(i,n,tStart,sLabel,nBar,nPrev,snapshot,diagnoseFD)
 % FUNPROGRESSBAR Display a character-based progress bar.
 %
 %   Inputs:
@@ -39,6 +39,14 @@ end
 
 if nargin < 6 || isempty(nPrev)
     nPrev = 0;
+end
+
+% Optional batch-mode snapshot preserves the TVSD monitoring format.
+% diagnoseFD enables Linux descriptor counts at start, checkpoints and failure.
+if nargin>=7&&~isempty(snapshot)
+    if nargin<8, diagnoseFD=false; end
+    nPrev=writeSnapshot(i,n,tStart,sLabel,snapshot,diagnoseFD);
+    return
 end
 
 %% Calculate progress
@@ -86,4 +94,28 @@ if i >= n
     nPrev = 0;
 end
 
+end
+function nPrev=writeSnapshot(i,n,t0,detail,file,diagnoseFD)
+assert(n>0&&i>=0&&i<=n);
+elapsed=toc(t0); f=i/n; eta='pending';
+if i>0, eta=sprintf('%.1f min',elapsed*(1-f)/f/60); end
+k=floor(30*f);
+msg=sprintf('[%s%s] %5.1f%% (%d/%d) elapsed %.1f min | ETA %s | %s', ...
+    repmat('=',1,k),repmat('-',1,30-k),100*f,i,n,elapsed/60,eta,detail);
+if diagnoseFD&&(i==0||i==1||i==n||mod(i,5)==0||startsWith(detail,'FAILED:'))
+    try
+        pid=feature('getpid'); d=dir(sprintf('/proc/%d/fd',pid));
+        fprintf('FD_DIAG pid=%d openDescriptors=%d | %s\n', ...
+            pid,nnz(~ismember({d.name},{'.','..'})),detail);
+    catch ME
+        fprintf('FD_DIAG unavailable | %s | %s\n',detail,ME.message);
+    end
+end
+fprintf('%s\n',msg);
+tmp=[tempname(fileparts(file)) '.progress'];
+fid=fopen(tmp,'w'); assert(fid>=0,'Cannot open progress file.');
+guard=onCleanup(@() fclose(fid));
+fprintf(fid,'%s\n',msg); clear guard
+[ok,why]=movefile(tmp,file,'f'); assert(ok,'%s',why);
+nPrev=0;
 end

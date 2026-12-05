@@ -3,9 +3,9 @@ function b = funH5Exists(sFile,sPaths,fid)
 % file-access failures are propagated instead of mistaken for missing data.
 if ischar(sPaths) || isstring(sPaths), sPaths = cellstr(sPaths); end
 b = false;
-if nargin<3
+if nargin<3||isempty(fid)
 if ~isfile(sFile), return; end
-fid = H5F.open(sFile,'H5F_ACC_RDONLY','H5P_DEFAULT');
+fid = funH5Open(sFile);
 cleanup = onCleanup(@() H5F.close(fid)); %#ok<NASGU>
 end
 for i = 1:numel(sPaths)

@@ -11,7 +11,7 @@ assert(isstruct(S) && isscalar(S),'Expected a scalar structure.');
 if nargin<5, layout=[]; end
 if nargin<4||isempty(fid)
 if isfile(sFile)
-    fid = H5F.open(sFile,'H5F_ACC_RDWR','H5P_DEFAULT');
+    fid = funH5Open(sFile,'H5F_ACC_RDWR');
 else
     % Exclusive creation: never truncate an existing file.
     fid = H5F.create(sFile,'H5F_ACC_EXCL','H5P_DEFAULT','H5P_DEFAULT');
