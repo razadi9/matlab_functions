@@ -41,8 +41,11 @@ end
 for j=1:numel(layers)
     did=H5D.open(fid,['/' layers{j}]); closeData=onCleanup(@() H5D.close(did));
     sid=H5D.get_space(did); closeSpace=onCleanup(@() H5S.close(sid));
-    [sz,~]=H5S.get_simple_extent_dims(sid);
-    assert(isequal(flip(double(sz(:))),[dims(j);numel(names)]),'Invalid feature shape: %s',layers{j});
+    % Low-level HDF5 returns rank first, then extents in C order.
+    [rank,sz]=H5S.get_simple_extent_dims(sid);
+    assert(rank==2&&isequal(flip(double(sz(:))),[dims(j);numel(names)]), ...
+        'Invalid feature shape: %s (expected MATLAB size %d x %d, HDF5 extents %s).', ...
+        layers{j},dims(j),numel(names),mat2str(double(sz)));
     clear closeSpace closeData
 end
 F=struct('featureDimensions',dims,'featureRowIndex',uint32(row(:)));
