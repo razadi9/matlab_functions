@@ -15,7 +15,7 @@ X=double(X); [nt,ni,nr]=size(X); foldID=foldID(:);
 assert(ni>=2&&numel(foldID)==nr&&all(isfinite(X(:)))&&all(isfinite(foldID)));
 refMask=logical(refMask(:)); assert(numel(refMask)==nt&&any(refMask));
 assert(isequal(size(groupID),[ni nr])&&all(isfinite(groupID(:))));
-[~,~,g]=unique(groupID(:)); g=reshape(g,ni,nr); D=max(g(:));
+g=groupID;
 folds=unique(foldID); K=numel(folds); assert(K>=2);
 S=struct('parallelPower',nan(nt,1),'orthogonalPower',nan(nt,1), ...
     'totalPower',nan(nt,1),'parallelGain',nan(nt,1), ...
@@ -29,25 +29,7 @@ for k=1:K
     assert(numel(tr)>=2&&numel(te)>=2,'Need at least two training and test repetitions.');
     A=reshape(X(:,:,tr),nt,[]); B=reshape(X(:,:,te),nt,[]);
     ga=reshape(g(:,tr),1,[]); gb=reshape(g(:,te),1,[]);
-    if ~strcmp(normalization,'raw')
-        assert(all(ismember(unique(gb),unique(ga))),'Held-out group has no training trials.');
-        mu=zeros(nt,D); sd=zeros(1,D); ss=0; df=0;
-        for d=1:D
-            j=ga==d; nd=nnz(j); if nd==0, continue; end
-            mu(:,d)=mean(A(:,j),2);
-            v=mean(A(refMask,j),1); v=v-mean(v);
-            ss=ss+sum(v.^2); df=df+max(0,nd-1);
-            if nd>1, sd(d)=sqrt(sum(v.^2)/(nd-1)); end
-        end
-        A=A-mu(:,ga); B=B-mu(:,gb);
-        if strcmp(normalization,'dayZ')
-            pool=sqrt(ss/max(1,df)); if ~isfinite(pool)||pool<=0, pool=1; end
-            bad=sd<=0|~isfinite(sd);
-            S.nZeroScaleGroups(k)=uint16(nnz(bad(unique(ga))));
-            sd(bad)=pool;
-            A=A./sd(ga); B=B./sd(gb);
-        end
-    end
+    [A,B,~,S.nZeroScaleGroups(k)]=funNormalizeResponseGroups(A,B,ga,gb,refMask,normalization);
     A=reshape(A,nt,ni,numel(tr)); B=reshape(B,nt,ni,numel(te));
     A=A-mean(A,2); B=B-mean(B,2);
     u=reshape(mean(mean(A(refMask,:,:),1),3),ni,1);
